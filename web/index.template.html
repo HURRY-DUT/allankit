@@ -13,6 +13,7 @@
   color:var(--ink); background:#f2f5f6; font-variant-numeric:tabular-nums;
 }
 * { box-sizing:border-box }
+[hidden] { display:none !important }
 body,h1,h2,p { margin:0 }
 header { background:white; border-bottom:1px solid var(--line) }
 main,.bar,footer { width:min(1280px,94%); margin:auto }
@@ -21,7 +22,7 @@ main,.bar,footer { width:min(1280px,94%); margin:auto }
 .brand { font-size:25px; line-height:1; font-weight:750; letter-spacing:-1px }
 h1 { border-left:1px solid var(--line); padding-left:18px; margin-left:8px; font-size:16px; font-weight:550 }
 .local { margin-left:auto; display:flex; align-items:center; gap:7px; font-size:13px; color:var(--teal) }
-.row { justify-content:space-between }
+.row { justify-content:space-between; flex-wrap:wrap }
 main { display:grid; grid-template-columns:326px minmax(0,1fr); gap:20px; padding-top:24px }
 section { border:1px solid var(--line); border-radius:13px; background:white; min-width:0; padding:22px }
 h2 { font-size:18px; letter-spacing:.02em; font-weight:650 }
@@ -38,6 +39,15 @@ textarea { height:168px; display:block; resize:vertical; overflow-wrap:anywhere 
 input::placeholder { color:#6b7b81; font:13px system-ui }
 .help,footer,.meta { color:var(--muted); font-size:13px }
 .help { margin-top:7px }
+#file { font:13px system-ui; padding:5px; margin-top:8px }
+#file::file-selector-button { cursor:pointer; background:#edf5f4; color:var(--teal); border:none; border-radius:4px; padding:6px 9px }
+#confirm { margin:8px 0; cursor:pointer }
+#flatten { vertical-align:middle; width:auto }
+#diagnosis { padding:12px 22px; border-bottom:1px solid var(--line); background:#f4faf9 }
+#diagnosis summary { color:var(--teal); cursor:pointer; font-weight:600 }
+#diagnosis .row { padding:8px 0; gap:8px }
+#diagnosis button { padding:3px 10px; font-size:13px }
+#diagnosis table { margin:6px 0 }
 .choice { padding:3px; gap:3px; border-radius:8px; background:#edf2f4 }
 .choice button { border:1px solid transparent; background:transparent; color:var(--muted); padding:5px 13px; font-size:13px; border-radius:6px; flex:1 }
 .choice [aria-pressed=true] { color:var(--teal); background:#fff; border-color:#d5e2e3; box-shadow:0 1px 2px #1122440d }
@@ -116,6 +126,7 @@ footer { padding:16px 0 30px }
       <select id="example" aria-label="载入示例，替换当前输入">
         <option value="31">NIST 表 31 · 1000 点</option>
         <option value="29">NIST 表 29 · 9 点</option>
+        <option value="gaps">时间戳缺口 · 5 点</option>
         <option value="own" disabled>自定义数据</option>
       </select>
     </div>
@@ -128,9 +139,22 @@ footer { padding:16px 0 30px }
       <div><label for="dt">采样间隔 τ₀ (s)</label><input id="dt" value="1" spellcheck="false"></div>
       <div><label for="factors">平均因子 m</label><input id="factors" placeholder="自动 1, 2, 4, …" spellcheck="false"></div>
     </div>
-    <label for="samples">等间隔样本</label>
+    <label id="formatLabel">数据格式</label>
+    <div class="choice" role="group" aria-labelledby="formatLabel">
+      <button id="single" aria-pressed="true">单列样本</button>
+      <button id="timed" aria-pressed="false">时间戳 CSV</button>
+    </div>
+    <div id="importer" hidden>
+      <label for="step">时间戳步长（正整数）</label>
+      <input id="step" value="1" spellcheck="false" inputmode="numeric" aria-describedby="stepHelp">
+      <p class="help" id="stepHelp">一步对应一个采样间隔 τ₀。例如每秒记录一次毫秒时间戳，步长填 1000，τ₀ 填 1。</p>
+      <label for="file">导入 UTF-8 文件（上限 16 MiB）</label>
+      <input type="file" id="file" accept=".csv,.txt,text/csv,text/plain">
+    </div>
+    <label id="samplesLabel" for="samples">等间隔样本</label>
     <textarea id="samples" placeholder="1.2e-10&#10;−3.5e-11&#10;NA&#10;4e-11" spellcheck="false" aria-describedby="syntax"></textarea>
     <p id="syntax" class="help">用空格、逗号或换行分隔。用 NA 标记间断，计算窗口不会跨越间断。</p>
+    <label id="confirm" hidden><input id="flatten" type="checkbox"> 确认把两列都当作样本，逐行依次读取</label>
     <button id="run">计算稳定度</button>
     <p id="error" role="alert"></p>
   </section>
@@ -149,6 +173,20 @@ footer { padding:16px 0 30px }
     <p class="help" id="note"></p>
   </section>
   <section class="results">
+    <details id="diagnosis" hidden>
+      <summary id="gapSummary"></summary>
+      <div id="gapDetails">
+        <div class="row" id="pages">
+          <button id="prev">上一页</button>
+          <span id="range" class="meta" role="status"></span>
+          <button id="next">下一页</button>
+        </div>
+        <div class="scroll" tabindex="0" role="region" aria-label="采样缺口">
+          <table><thead><tr><th>缺口后首个 CSV 行号</th><th>上一时间戳</th><th>当前时间戳</th><th>缺失点数</th></tr></thead>
+          <tbody id="gapRows"></tbody></table>
+        </div>
+      </div>
+    </details>
     <div class="row">
       <div><h2>计算结果</h2><p class="help">每格下方为有效项数。横线表示样本不足。τ = m × τ₀。</p></div>
       <button id="csv" disabled>
@@ -162,7 +200,7 @@ footer { padding:16px 0 30px }
     </div>
   </section>
 </main>
-<footer>示例取自 NIST SP 1065 表 29 和表 31，采样间隔为 1 s。计算由 MoonBit 完成。
+<footer>单列示例取自 NIST SP 1065 表 29 和表 31。时间戳缺口示例使用模拟数据。计算由 MoonBit 完成。
   <details style="margin-top:6px"><summary style="cursor:pointer">开源许可与致谢</summary>
     <pre style="white-space:pre-wrap;overflow-wrap:anywhere">__LICENSES__</pre>
   </details>
@@ -185,6 +223,9 @@ const metrics = {
 const keys = Object.keys(metrics);
 const selected = new Set(['oadev','mdev','hdev']);
 let kind = 'frequency', timeView = false, rows = [], cursor = 0, coords = [];
+let timed = false, revision = 0, page = 0, gaps = [], lineNumbers = [];
+const maxSize = 16 * 1024 * 1024, pageSize = 10;
+const singleHelp = $('syntax').textContent, singleHint = $('samples').placeholder;
 const active = () => timeView ? ['tdev'] : keys.filter(k => selected.has(k));
 const sci = n => n === 0 ? '0' : n.toExponential(6);
 const short = n => String(Number(n.toPrecision(10)));
@@ -195,21 +236,60 @@ $('heads').innerHTML = '<th>m</th><th>τ (s)</th>' + keys.map(k =>
 function tokens(text, name) {
   text = text.trim().replace(/，/g,',').replace(/−/g,'-');
   if (!text) throw Error('请输入'+name+'。');
-  if (/^,|,\s*,|,$/.test(text)) throw Error(name+'含空字段。如样本缺失，请显式填写 NA。');
+  if (/^,|,\s*,|,$/.test(text)) throw Error(name+'含空字段。'+(name==='样本'?'如样本缺失，请显式填写 NA。':''));
   return text.split(/[\s,]+/);
 }
 function decimal(s, label) {
   const n = Number(s);
-  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) ||
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(s) ||
       !Number.isFinite(n) || (n === 0 && /[1-9]/.test(s.split(/e/i)[0])))
     throw Error(label+'不是可表示的数值「'+s.slice(0,32)+'」。');
   return n;
 }
-function parse() {
-  const dt = decimal($('dt').value.trim(),'采样间隔');
-  if (dt <= 0) throw Error('采样间隔必须大于 0。');
-  const raw = tokens($('samples').value,'样本');
+function ticks(s, name) {
+  // Keep the integer in decimal throughout, including beyond Number.MAX_SAFE_INTEGER.
+  const digits = s.replace(/^0+(?=\d)/, '');
+  if (!/^\d+$/.test(digits) || digits.length > 19 ||
+      (digits.length === 19 && digits > '9223372036854775807'))
+    throw Error(name+'须为 0 至 9223372036854775807 的十进制整数。');
+  return digits;
+}
+function parseCSV(text) {
+  if (text.length > maxSize) throw Error('CSV 文本最多支持 16 Mi 个字符。');
+  const step = ticks($('step').value.trim(),'时间戳步长');
+  if (step === '0') throw Error('时间戳步长必须大于 0。');
+  const samples = [], timestamps = [], lines = [];
+  const field = s => s.trim().replace(/^"([^"]*)"$/, '$1').trim();
+  let line = 0, first = true;
+  for (const match of text.matchAll(/([^\r\n]*)(?:\r\n?|\n|$)/g)) {
+    line++;
+    const s = match[1].trim();
+    if (!s) continue;
+    const label = 'CSV 第 '+line+' 行';
+    const comma = s.indexOf(',');
+    if (comma < 0 || comma !== s.lastIndexOf(','))
+      throw Error(label+'须用英文逗号分隔两列。');
+    const t = field(s.slice(0,comma)), v = field(s.slice(comma+1));
+    const header = first && /^timestamp$/i.test(t) && /^value$/i.test(v);
+    first = false;
+    if (header) continue;
+    if (samples.length >= 200000) throw Error(label+'超出网页上限（20 万个数据点）。');
+    if (!t || !v || /^NA$/i.test(v)) throw Error(label+'不能留空或填写 NA。缺测时请省略整行。');
+    timestamps.push(ticks(t,label+'的时间戳'));
+    samples.push(decimal(v.replace(/−/g,'-'),label+'的读数'));
+    lines.push(line);
+  }
+  if (!samples.length) throw Error('请输入时间戳和读数，每行一个数据点。');
+  return { samples, timestamps, step, lines, longest:samples.length };
+}
+function parseSingle(text) {
+  const raw = tokens(text,'样本');
   if (raw.length > 200000) throw Error('网页最多支持 20 万个输入项（含 NA）。');
+  const lines = text.split(/[\r\n]+/).filter(s=>s.trim());
+  if (lines.length > 1 && lines.every(s=>/^\s*\d+\s*[,，][^,，]+$/.test(s))) {
+    $('confirm').hidden = false;
+    if (!$('flatten').checked) throw Error('检测到两列数据。若首列为时间戳，请切换到「时间戳 CSV」。否则请勾选确认框再计算。');
+  }
   let count = 0, length = 0, longest = 0, segments = 0;
   const samples = raw.map((s,i) => {
     if (s.toUpperCase() === 'NA') { length = 0; return null; }
@@ -218,24 +298,81 @@ function parse() {
     count++;
     return decimal(s,'第 '+(i+1)+' 项');
   });
-  const span = longest - (kind === 'phase' ? 1 : 0);
-  if (span < 2) throw Error(kind === 'phase' ? '至少需要 3 个连续的时间偏差样本。' : '至少需要 2 个连续的分数频率样本。');
+  return { samples, count, longest, segments };
+}
+const span = longest => longest - (kind === 'phase' ? 1 : 0);
+const tooShort = () => kind === 'phase' ? '至少需要 3 个连续的时间偏差样本。' : '至少需要 2 个连续的分数频率样本。';
+function parse() {
+  const dt = decimal($('dt').value.trim(),'采样间隔');
+  if (dt <= 0) throw Error('采样间隔必须大于 0。');
+  const source = $('samples').value;
+  const parsed = timed ? parseCSV(source) : parseSingle(source);
+  if (!timed && span(parsed.longest) < 2) throw Error(tooShort());
   let factors = [];
-  if ($('factors').value.trim()) {
+  const auto = !$('factors').value.trim();
+  if (!auto) {
     const input = tokens($('factors').value,'平均因子');
     if (input.some(s => !/^\d+$/.test(s) || +s < 1 || +s > 2147483647))
       throw Error('平均因子必须是 1 至 2147483647 的整数。');
     factors = Array.from(new Set(input.map(Number))).sort((a,b) => a-b);
     if (factors.length > 32) throw Error('网页最多支持 32 个不同的平均因子。');
   } else {
-    for (let m = 1; 2*m <= span; m *= 2) factors.push(m);
+    // The kernel determines the actual longest run after validating timestamps.
+    for (let m = 1; 2*m <= span(parsed.longest); m *= 2) factors.push(m);
+    if (!factors.length) factors.push(1);
   }
   if (factors.some(m => !Number.isFinite(m*dt))) throw Error('平均时间超出数值范围。');
-  return { input:{kind,dt,factors,samples}, count, segments };
+  const input = {kind, dt, factors, samples:parsed.samples};
+  if (timed) Object.assign(input, {timestamps:parsed.timestamps, step:parsed.step});
+  return {input, auto, parsed};
 }
 
+function showPage(index) {
+  if (index < 0 || index*pageSize >= gaps.length) return;
+  page = index;
+  const start = page*pageSize, end = Math.min(start+pageSize,gaps.length);
+  $('pages').hidden = gaps.length <= pageSize;
+  $('prev').disabled = !page;
+  $('next').disabled = end === gaps.length;
+  $('range').textContent = '第 '+(start+1)+'–'+end+' 处，共 '+gaps.length+' 处';
+  $('gapRows').textContent = '';
+  for (const g of gaps.slice(start,end)) {
+    const tr = document.createElement('tr');
+    for (const value of [lineNumbers[g.row-1],g.previous,g.current,g.missing]) {
+      const td = document.createElement('td');
+      td.textContent = value;
+      tr.appendChild(td);
+    }
+    $('gapRows').appendChild(tr);
+  }
+}
+$('prev').onclick = () => showPage(page-1);
+$('next').onclick = () => showPage(page+1);
+function diagnose(data, lines) {
+  gaps = data.gaps;
+  lineNumbers = lines;
+  $('gapSummary').textContent = gaps.length+' 处缺口，缺失 '+data.missing+' 点，最长连续段 '+data.longest+' 点';
+  $('diagnosis').hidden = false;
+  $('diagnosis').open = !!gaps.length;
+  $('gapDetails').hidden = !gaps.length;
+  showPage(0);
+}
+function failure(data, lines) {
+  const label = lines?.[data.row-1] ? 'CSV 第 '+lines[data.row-1]+' 行，' : '';
+  const message = {
+    'duplicate timestamp':'时间戳重复',
+    'timestamps out of order':'时间戳倒序',
+    'interval is not a multiple of step':'时间戳间隔必须是步长的整数倍',
+    'invalid timestamp':'时间戳无效',
+    'invalid sample':'读数无效'
+  }[data.error] || '请检查输入和数值范围';
+  return Error(label+message+'（'+data.error+'）。');
+}
 function invalidate() {
   rows = []; cursor = 0; coords = [];
+  gaps = []; lineNumbers = [];
+  $('diagnosis').hidden = true;
+  $('gapRows').textContent = $('gapSummary').textContent = '';
   $('csv').disabled = true;
   $('rows').textContent = $('plot').textContent = $('note').textContent = '';
   $('summary').textContent = '等待计算';
@@ -243,17 +380,29 @@ function invalidate() {
   $('error').textContent = '';
 }
 function calculate() {
+  if ($('run').disabled) return;
   invalidate();
   try {
-    const {input,count,segments} = parse();
+    const {input,auto,parsed} = parse();
     const data = JSON.parse(runAllan(JSON.stringify(input)));
-    if (data.error) throw Error(data.error);
+    if (data.error) throw failure(data,parsed.lines);
     if (!Array.isArray(data.rows) || data.rows.length !== input.factors.length ||
-        data.rows.some(r => !Number.isFinite(r.tau) || r.tau <= 0 || keys.some(k =>
+        data.rows.some((r,i) => r.m !== input.factors[i] || !Number.isFinite(r.tau) || r.tau <= 0 || keys.some(k =>
           r[k] !== null && (!Number.isFinite(r[k].value) || r[k].value < 0 || !Number.isInteger(r[k].terms)))))
       throw Error('结果无效或超出数值范围，请检查输入。');
-    rows = data.rows;
+    const count = timed ? input.samples.length : parsed.count;
+    const segments = timed ? data.segments : parsed.segments;
     $('summary').textContent = count.toLocaleString('zh-CN')+' 个样本  ·  '+segments+' 段  ·  τ₀ = '+input.dt+' s';
+    if (timed) {
+      diagnose(data,parsed.lines);
+      $('summary').textContent += '  ·  缺失 '+data.missing+' 点';
+      if (span(data.longest) < 2) {
+        $('error').textContent = tooShort();
+        $('readout').textContent = '连续样本不足，请检查步长和下方的缺口明细。';
+        return;
+      }
+    }
+    rows = timed && auto ? data.rows.filter(r=>2*r.m <= span(data.longest)) : data.rows;
     $('rows').innerHTML = rows.map(r => '<tr><td>'+r.m+'</td><td>'+short(r.tau)+'</td>'+
       keys.map(k => r[k] ? '<td>'+sci(r[k].value)+'<small>'+r[k].terms+' 项</small></td>' : '<td>—</td>').join('')+'</tr>').join('');
     $('csv').disabled = false;
@@ -379,12 +528,63 @@ function changeKind(value) {
   for (const b of $('kind').children) b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
 }
 function edit() {
+  revision++;
+  $('run').disabled = false;
   $('example').value='own'; invalidate();
 }
+function changeFormat(csv) {
+  timed = csv;
+  $('single').setAttribute('aria-pressed',String(!csv));
+  $('timed').setAttribute('aria-pressed',String(csv));
+  $('importer').hidden = !csv;
+  $('file').value = '';
+  $('confirm').hidden = true;
+  $('flatten').checked = false;
+  $('samplesLabel').textContent = csv ? '粘贴或编辑 CSV' : '等间隔样本';
+  $('samples').placeholder = csv ? 'timestamp,value\n0,0\n1,2\n4,100' : singleHint;
+  $('syntax').textContent = csv ?
+    '每行填非负整数时间戳和读数，用英文逗号分隔。首行可写 timestamp,value。缺测时省略整行，勿填 NA。' : singleHelp;
+}
+for (const id of ['single','timed']) $(id).onclick = () => {
+  if (timed === (id==='timed')) return;
+  if ($('example').value !== 'own') $('samples').value = '';
+  changeFormat(id==='timed');
+  edit();
+};
 for (const b of $('kind').children) b.onclick = () => {
   if (b.dataset.kind!==kind) { changeKind(b.dataset.kind); edit(); }
 };
-for (const id of ['dt','factors','samples']) $(id).oninput = edit;
+for (const id of ['dt','factors','step','flatten']) $(id).oninput = edit;
+$('samples').oninput = () => {
+  $('file').value = '';
+  $('confirm').hidden = true;
+  $('flatten').checked = false;
+  edit();
+};
+$('file').onchange = async () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  edit();
+  const request = revision;
+  $('run').disabled = true;
+  $('summary').textContent = '正在读取 CSV…';
+  try {
+    if (file.size > maxSize) throw Error('文件超过 16 MiB。');
+    const bytes = await file.arrayBuffer();
+    if (request !== revision) return;
+    const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    $('samples').value = text;
+    $('samples').scrollTop = 0;
+    $('run').disabled = false;
+    calculate();
+  } catch (err) {
+    if (request !== revision) return;
+    $('run').disabled = false;
+    $('file').value = '';
+    invalidate();
+    $('error').textContent = (file.size > maxSize ? err.message : '无法读取文件，请检查 UTF-8 编码。')+'已保留原输入。';
+  }
+};
 $('csv').onclick = () => {
   if (!rows.length) return;
   const head = ['m','tau_s',...keys.flatMap(k=>[k==='tdev'?'tdev_s':k,k+'_terms'])];
@@ -397,15 +597,19 @@ $('csv').onclick = () => {
   setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 function example() {
+  revision++;
+  $('run').disabled = false;
+  changeFormat($('example').value==='gaps');
   let seed = 1234567890;
-  const samples = $('example').value==='29' ? [892,809,823,798,671,644,883,903,677] :
+  const samples = timed ? ['timestamp,value','0,0','1,2','4,100','5,101','6,102'] :
+    $('example').value==='29' ? [892,809,823,798,671,644,883,903,677] :
     Array.from({length:1000},()=>{
       const current = seed/2147483647;
       seed = seed*16807%2147483647;
       return current;
     });
   changeKind('frequency');
-  $('dt').value='1'; $('factors').value='';
+  $('dt').value='1'; $('step').value='1'; $('factors').value='';
   $('samples').value=samples.join('\n');
   $('samples').scrollTop=0;
   calculate();

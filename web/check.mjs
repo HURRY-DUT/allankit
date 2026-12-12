@@ -76,6 +76,31 @@ for (let trial = 0; trial < 64; trial++) {
       const { rows, error } = JSON.parse(runAllan(JSON.stringify(input)));
       assert.equal(error, undefined, `${id} error=${error}`);
       assert.deepEqual(rows?.map(row => row.m), factors, id);
+      // Keep the original array as an independent, explicit-break reference.
+      // Drop missing observations from a second copy with nanosecond ticks.
+      const timestamps = [], observed = [], gaps = [];
+      const step = 100000000n;
+      const start = 1700000000000000001n;
+      let previous = -1, length = 0, longest = 0, missing = 0;
+      samples.forEach((v, i) => {
+        if (v === null) return;
+        const current = String(start + BigInt(i) * step);
+        if (previous >= 0 && i > previous + 1) {
+          gaps.push({ row: observed.length + 1, previous: timestamps.at(-1),
+            current, missing: String(i - previous - 1) });
+          missing += i - previous - 1;
+          length = 0;
+        }
+        longest = Math.max(longest, ++length);
+        previous = i;
+        timestamps.push(current);
+        observed.push(v);
+      });
+      const timed = JSON.parse(runAllan(JSON.stringify({
+        kind, dt, factors, timestamps, step: String(step), samples: observed,
+      })));
+      assert.deepEqual(timed, { rows, gaps, longest, segments: gaps.length + 1,
+        missing: String(missing) }, id + ' automatic vs explicit gaps');
       for (const row of rows) {
         const tag = `${id} m=${row.m}`;
         assert.equal(row.tau, row.m * dt, `${tag} tau`);
@@ -97,4 +122,4 @@ for (let trial = 0; trial < 64; trial++) {
     }
   }
 }
-console.log(`Passed ${cases} inputs, ${cases * factors.length} rows, six deviations and term counts.`);
+console.log(`Passed ${cases} paired inputs, ${cases * factors.length} rows per mode, gap reports, six deviations and term counts.`);
