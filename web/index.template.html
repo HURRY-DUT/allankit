@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>AllanKit · 频率稳定度分析</title>
+<style>
+:root {
+  --ink:#142f39; --muted:#536b75; --line:#d9e2e5; --teal:#006f65;
+  --mono:Consolas,"Liberation Mono",monospace;
+  font:14px/1.55 system-ui,"Microsoft YaHei",sans-serif;
+  color:var(--ink); background:#f2f5f6; font-variant-numeric:tabular-nums;
+}
+* { box-sizing:border-box }
+body,h1,h2,p { margin:0 }
+header { background:white; border-bottom:1px solid var(--line) }
+main,.bar,footer { width:min(1280px,94%); margin:auto }
+.bar,.row,.choice,.legend,.readout { display:flex; align-items:center; gap:10px }
+.bar { height:72px }
+.brand { font-size:25px; line-height:1; font-weight:750; letter-spacing:-1px }
+h1 { border-left:1px solid var(--line); padding-left:18px; margin-left:8px; font-size:16px; font-weight:550 }
+.local { margin-left:auto; display:flex; align-items:center; gap:7px; font-size:13px; color:var(--teal) }
+.row { justify-content:space-between }
+main { display:grid; grid-template-columns:326px minmax(0,1fr); gap:20px; padding-top:24px }
+section { border:1px solid var(--line); border-radius:13px; background:white; min-width:0; padding:22px }
+h2 { font-size:18px; letter-spacing:.02em; font-weight:650 }
+button,input,textarea,select { color:inherit; font:inherit; border:1px solid #bdcdd2; border-radius:7px; background:white; padding:8px 10px; min-width:0 }
+button,select { cursor:pointer; font-weight:550; white-space:nowrap }
+button:hover,select:hover { background:#f0f7f6; border-color:var(--teal) }
+:focus-visible { outline:3px solid #519ed5; outline-offset:2px }
+button:disabled { opacity:.55; cursor:default }
+select { padding:6px; font-size:13px }
+label { display:block; margin:16px 0 6px; font-size:13px; font-weight:600 }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:12px }
+input,textarea { width:100%; font:14px/1.5 var(--mono) }
+textarea { height:168px; display:block; resize:vertical; overflow-wrap:anywhere }
+input::placeholder { color:#6b7b81; font:13px system-ui }
+.help,footer,.meta { color:var(--muted); font-size:13px }
+.help { margin-top:7px }
+.choice { padding:3px; gap:3px; border-radius:8px; background:#edf2f4 }
+.choice button { border:1px solid transparent; background:transparent; color:var(--muted); padding:5px 13px; font-size:13px; border-radius:6px; flex:1 }
+.choice [aria-pressed=true] { color:var(--teal); background:#fff; border-color:#d5e2e3; box-shadow:0 1px 2px #1122440d }
+.choice button:hover { color:var(--teal) }
+#run { margin-top:16px; width:100%; color:white; background:var(--teal); border:0; padding:11px }
+#run:hover { background:#00584f }
+#error { color:#a42f1a; margin-top:10px; overflow-wrap:anywhere }
+#error:empty { display:none }
+.chart { display:flex; flex-direction:column }
+.meta { margin-top:6px }
+.legend { flex-wrap:wrap; gap:7px 15px; margin:16px 0 4px }
+.legend button { display:flex; align-items:center; gap:6px; font:600 13px var(--mono); padding:4px 0; border:none; color:var(--ink) }
+.legend [aria-pressed=false] { color:#647881; font-weight:400 }
+.legend [aria-pressed=false] svg { opacity:.28 }
+.legend [aria-pressed=false] span { text-decoration:line-through }
+.legend button:hover { background:white; text-decoration:underline }
+#plot { display:block; width:100%; height:314px; flex:1; min-height:290px; font:12px var(--mono); color:var(--muted); touch-action:pan-y }
+.readout { border-top:1px solid var(--line); padding-top:12px; flex-wrap:wrap; gap:4px 18px; font:13px/1.5 var(--mono) }
+.readout span { white-space:nowrap }
+.results { grid-column:1/-1; padding:0; overflow:hidden }
+.results .row { padding:18px 22px }
+#csv { display:flex; align-items:center; gap:7px; color:var(--teal); font-size:13px }
+.scroll { overflow:auto }
+table { width:100%; border-collapse:separate; border-spacing:0; font:14px/1.5 var(--mono); text-align:right; white-space:nowrap }
+th,td { padding:10px 20px; border-top:1px solid #e3eaed; background:white }
+th { font-size:13px; color:var(--muted); background:#f5f8f9 }
+td small { display:block; color:var(--muted); font-size:12px }
+td:first-child,th:first-child { position:sticky; left:0; text-align:left }
+tbody tr:hover td { background:#edf8f6 }
+footer { padding:16px 0 30px }
+@media(max-width:1000px) {
+  main { grid-template-columns:288px minmax(0,1fr); gap:14px }
+  section { padding:16px }
+  .choice button { padding:6px 9px }
+}
+@media(max-width:795px) {
+  main { grid-template-columns:1fr; padding-top:14px }
+  .bar { height:60px; gap:7px }
+  .brand { font-size:21px }
+  h1 { font-size:14px; padding-left:10px; margin-left:3px }
+  .local { font-size:12px }
+  .local svg { display:none }
+  .row { flex-wrap:wrap; gap:8px }
+  h2 { font-size:16px }
+  label { margin-top:12px }
+  textarea { height:102px }
+  #plot { height:280px; min-height:280px }
+  .results .row { padding:16px }
+  th,td { padding:10px 13px }
+}
+@media(max-width:380px) { .local { display:none } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <svg aria-hidden="true" width="34" height="34" viewBox="0 0 34 34" fill="none">
+      <rect width="34" height="34" rx="9" fill="#006f65"/>
+      <path d="M5 24 14 8l10 17M11 22l6-6 4 3 7-10" stroke="#fff" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="28" cy="9" r="2.5" fill="#ffbd78"/>
+    </svg>
+    <span class="brand">AllanKit</span>
+    <h1>频率稳定度分析</h1>
+    <span class="local">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2M8 10v2"/>
+      </svg>
+      仅在本机计算
+    </span>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="row">
+      <h2>观测数据</h2>
+      <select id="example" aria-label="载入示例，替换当前输入">
+        <option value="31">NIST 表 31 · 1000 点</option>
+        <option value="29">NIST 表 29 · 9 点</option>
+        <option value="own" disabled>自定义数据</option>
+      </select>
+    </div>
+    <label id="kindLabel">输入类型</label>
+    <div id="kind" class="choice" role="group" aria-labelledby="kindLabel">
+      <button data-kind="frequency" aria-pressed="true">分数频率 y</button>
+      <button data-kind="phase" aria-pressed="false">时间偏差 x (s)</button>
+    </div>
+    <div class="fields">
+      <div><label for="dt">采样间隔 τ₀ (s)</label><input id="dt" value="1" spellcheck="false"></div>
+      <div><label for="factors">平均因子 m</label><input id="factors" placeholder="自动 1, 2, 4, …" spellcheck="false"></div>
+    </div>
+    <label for="samples">等间隔样本</label>
+    <textarea id="samples" placeholder="1.2e-10&#10;−3.5e-11&#10;NA&#10;4e-11" spellcheck="false" aria-describedby="syntax"></textarea>
+    <p id="syntax" class="help">用空格、逗号或换行分隔。用 NA 标记间断，计算窗口不会跨越间断。</p>
+    <button id="run">计算稳定度</button>
+    <p id="error" role="alert"></p>
+  </section>
+  <section class="chart">
+    <div class="row">
+      <h2>稳定度曲线</h2>
+      <div class="choice" role="group" aria-label="纵轴类型">
+        <button id="relative" aria-pressed="true">分数频率</button>
+        <button id="time" aria-pressed="false">时间偏差</button>
+      </div>
+    </div>
+    <p class="meta" id="summary" role="status"></p>
+    <div class="legend" id="legend" role="group" aria-label="显示或隐藏曲线"></div>
+    <svg id="plot" role="img" tabindex="0" aria-label="双对数曲线，左右方向键可读取不同平均时间的结果"></svg>
+    <div id="readout" class="readout"></div>
+    <p class="help" id="note"></p>
+  </section>
+  <section class="results">
+    <div class="row">
+      <div><h2>计算结果</h2><p class="help">每格下方为有效项数。横线表示样本不足。τ = m × τ₀。</p></div>
+      <button id="csv" disabled>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M8 1v9m-4-4 4 4 4-4M2 10v4h12v-4"/>
+        </svg>导出 CSV
+      </button>
+    </div>
+    <div class="scroll" tabindex="0" role="region" aria-label="按平均因子列出的偏差和有效项数">
+      <table><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table>
+    </div>
+  </section>
+</main>
+<footer>示例取自 NIST SP 1065 表 29 和表 31，采样间隔为 1 s。计算由 MoonBit 完成。
+  <details style="margin-top:6px"><summary style="cursor:pointer">开源许可与致谢</summary>
+    <pre style="white-space:pre-wrap;overflow-wrap:anywhere">__LICENSES__</pre>
+  </details>
+</footer>
+<script>
+/*__MOONBIT__*/
+</script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const metrics = {
+  adev:  ['艾伦偏差',       '#315ea6', '4 3'],
+  oadev: ['重叠艾伦偏差',   '#006f65', ''],
+  mdev:  ['修正艾伦偏差',   '#bd520d', ''],
+  tdev:  ['时间偏差',       '#8361ad', ''],
+  hdev:  ['阿达玛偏差',     '#7255a1', '7 3'],
+  ohdev: ['重叠阿达玛偏差', '#ad315e', '2 3']
+};
+const keys = Object.keys(metrics);
+const selected = new Set(['oadev','mdev','hdev']);
+let kind = 'frequency', timeView = false, rows = [], cursor = 0, coords = [];
+const active = () => timeView ? ['tdev'] : keys.filter(k => selected.has(k));
+const sci = n => n === 0 ? '0' : n.toExponential(6);
+const short = n => String(Number(n.toPrecision(10)));
+const unit = k => k === 'tdev' ? ' (s)' : '';
+$('heads').innerHTML = '<th>m</th><th>τ (s)</th>' + keys.map(k =>
+  '<th title="'+metrics[k][0]+'">'+k.toUpperCase()+unit(k)+'</th>').join('');
+
+function tokens(text, name) {
+  text = text.trim().replace(/，/g,',').replace(/−/g,'-');
+  if (!text) throw Error('请输入'+name+'。');
+  if (/^,|,\s*,|,$/.test(text)) throw Error(name+'含空字段。如样本缺失，请显式填写 NA。');
+  return text.split(/[\s,]+/);
+}
+function decimal(s, label) {
+  const n = Number(s);
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s) ||
+      !Number.isFinite(n) || (n === 0 && /[1-9]/.test(s.split(/e/i)[0])))
+    throw Error(label+'不是可表示的数值「'+s.slice(0,32)+'」。');
+  return n;
+}
+function parse() {
+  const dt = decimal($('dt').value.trim(),'采样间隔');
+  if (dt <= 0) throw Error('采样间隔必须大于 0。');
+  const raw = tokens($('samples').value,'样本');
+  if (raw.length > 200000) throw Error('网页最多支持 20 万个输入项（含 NA）。');
+  let count = 0, length = 0, longest = 0, segments = 0;
+  const samples = raw.map((s,i) => {
+    if (s.toUpperCase() === 'NA') { length = 0; return null; }
+    if (!length++) segments++;
+    longest = Math.max(length,longest);
+    count++;
+    return decimal(s,'第 '+(i+1)+' 项');
+  });
+  const span = longest - (kind === 'phase' ? 1 : 0);
+  if (span < 2) throw Error(kind === 'phase' ? '至少需要 3 个连续的时间偏差样本。' : '至少需要 2 个连续的分数频率样本。');
+  let factors = [];
+  if ($('factors').value.trim()) {
+    const input = tokens($('factors').value,'平均因子');
+    if (input.some(s => !/^\d+$/.test(s) || +s < 1 || +s > 2147483647))
+      throw Error('平均因子必须是 1 至 2147483647 的整数。');
+    factors = Array.from(new Set(input.map(Number))).sort((a,b) => a-b);
+    if (factors.length > 32) throw Error('网页最多支持 32 个不同的平均因子。');
+  } else {
+    for (let m = 1; 2*m <= span; m *= 2) factors.push(m);
+  }
+  if (factors.some(m => !Number.isFinite(m*dt))) throw Error('平均时间超出数值范围。');
+  return { input:{kind,dt,factors,samples}, count, segments };
+}
+
+function invalidate() {
+  rows = []; cursor = 0; coords = [];
+  $('csv').disabled = true;
+  $('rows').textContent = $('plot').textContent = $('note').textContent = '';
+  $('summary').textContent = '等待计算';
+  $('readout').textContent = '请检查输入并点击「计算稳定度」。';
+  $('error').textContent = '';
+}
+function calculate() {
+  invalidate();
+  try {
+    const {input,count,segments} = parse();
+    const data = JSON.parse(runAllan(JSON.stringify(input)));
+    if (data.error) throw Error(data.error);
+    if (!Array.isArray(data.rows) || data.rows.length !== input.factors.length ||
+        data.rows.some(r => !Number.isFinite(r.tau) || r.tau <= 0 || keys.some(k =>
+          r[k] !== null && (!Number.isFinite(r[k].value) || r[k].value < 0 || !Number.isInteger(r[k].terms)))))
+      throw Error('结果无效或超出数值范围，请检查输入。');
+    rows = data.rows;
+    $('summary').textContent = count.toLocaleString('zh-CN')+' 个样本  ·  '+segments+' 段  ·  τ₀ = '+input.dt+' s';
+    $('rows').innerHTML = rows.map(r => '<tr><td>'+r.m+'</td><td>'+short(r.tau)+'</td>'+
+      keys.map(k => r[k] ? '<td>'+sci(r[k].value)+'<small>'+r[k].terms+' 项</small></td>' : '<td>—</td>').join('')+'</tr>').join('');
+    $('csv').disabled = false;
+    draw();
+  } catch (err) {
+    invalidate();
+    $('error').textContent = err.message;
+  }
+}
+
+function marker(k,x,y) {
+  const color = metrics[k][1];
+  if (k==='mdev' || k==='ohdev')
+    return '<path d="M'+x+' '+(y-4)+'l4 4-4 4-4-4Z" fill="'+color+'"/>';
+  if (k==='hdev' || k==='adev')
+    return '<rect x="'+(x-3)+'" y="'+(y-3)+'" width="6" height="6" stroke="'+color+'" stroke-width="1.7" fill="white"/>';
+  return '<circle cx="'+x+'" cy="'+y+'" r="3.6" stroke="'+color+'" stroke-width="2" fill="white"/>';
+}
+function legend() {
+  $('legend').textContent = '';
+  for (const k of keys.filter(k => timeView === (k === 'tdev'))) {
+    const b = document.createElement('button');
+    b.innerHTML = '<svg width="26" height="12" aria-hidden="true"><path d="M0 6H26" stroke="'+metrics[k][1]+
+      '" stroke-width="2" stroke-dasharray="'+(metrics[k][2]||'none')+'"/>'+marker(k,13,6)+'</svg><span>'+k.toUpperCase()+'</span>';
+    b.title = metrics[k][0];
+    b.setAttribute('aria-pressed',String(timeView || selected.has(k)));
+    b.onclick = () => {
+      if (timeView || (selected.has(k) && selected.size===1)) return;
+      if (selected.has(k)) selected.delete(k); else selected.add(k);
+      b.setAttribute('aria-pressed',String(selected.has(k)));
+      draw();
+    };
+    $('legend').appendChild(b);
+  }
+}
+
+// Work in log space. Sparse labels leave room for very narrow displays.
+function scale(values,start,end,spacing) {
+  const logs = values.map(Math.log10);
+  let lo = Math.min(...logs), hi = Math.max(...logs);
+  const pad = Math.max(.08,(hi-lo)*.05);
+  lo -= pad; hi += pad;
+  const at = n => start + (end-start)*(Math.log10(n)-lo)/(hi-lo);
+  const ticks = [];
+  const stride = Math.max(1,Math.ceil((hi-lo)*spacing/Math.abs(end-start)));
+  for (let p=Math.floor(lo); p<=Math.ceil(hi); p+=stride) {
+    for (const c of stride===1 ? [1,2,5] : [1]) {
+      const n = Number(c+'e'+p);
+      if (!Number.isFinite(n) || n===0 || Math.log10(n)<lo || Math.log10(n)>hi) continue;
+      if (!ticks.length || Math.abs(at(n)-at(ticks[ticks.length-1]))>=spacing) ticks.push(n);
+    }
+  }
+  if (ticks.length<2) {
+    ticks.length = 0;
+    for (const n of [...values].sort((a,b)=>a-b))
+      if (!ticks.length || Math.abs(at(n)-at(ticks[ticks.length-1]))>=spacing) ticks.push(n);
+  }
+  return {at,ticks};
+}
+function label(n) {
+  return n>=1e4 || n<.001 ? n.toExponential(1).replace('.0e','e').replace('e+','e') : String(Number(n.toPrecision(3)));
+}
+function read(i) {
+  cursor = i;
+  const r = rows[i];
+  const guide = $('guide');
+  if (guide) guide.setAttribute('transform','translate('+coords[i]+' 0)');
+  $('readout').innerHTML = '<strong>τ = '+short(r.tau)+' s</strong>'+active().map(k =>
+    '<span style="color:'+metrics[k][1]+'">'+k.toUpperCase()+' '+(r[k]?sci(r[k].value)+(timeView?' s':''):'—')+'</span>').join('');
+}
+function draw() {
+  if (!rows.length) return;
+  const plot = $('plot'), w = plot.clientWidth, h = plot.clientHeight;
+  const left = 72, right = w-24, top = 32, bottom = h-52;
+  if (right<=left || bottom<=top) return;
+  const values = rows.flatMap(r=>active().map(k=>r[k]?.value)).filter(Number.isFinite);
+  const positives = values.filter(n=>n>0);
+  const x = scale(rows.map(r=>r.tau),left,right,56);
+  coords = rows.map(r=>x.at(r.tau));
+  const y = scale(positives.length?positives:[1],bottom,top,32);
+  const text = (a,b,s,align='middle') => '<text x="'+a+'" y="'+b+'" text-anchor="'+align+'" fill="currentColor">'+s+'</text>';
+  let svg = text(0,15,timeView?'时间偏差 (s)':'分数频率偏差（无量纲）','start')+
+    text((left+right)/2,h-5,'平均时间 τ (s)');
+  for (const n of x.ticks) svg += '<path stroke="#e3eaed" d="M'+x.at(n)+' '+top+'V'+bottom+'"/>'+text(x.at(n),bottom+20,label(n));
+  if (positives.length) for (const n of y.ticks) svg += '<path stroke="#dfe7e9" d="M'+left+' '+y.at(n)+'H'+right+'"/>'+text(left-9,y.at(n)+4,label(n),'end');
+  svg += '<path stroke="#93a8af" fill="none" d="M'+left+' '+top+'V'+bottom+'H'+right+'"/>';
+  if (positives.length) svg += '<path id="guide" stroke="#86a3ab" stroke-dasharray="3 3" d="M0 '+top+'V'+bottom+'"/>';
+  else svg += text((left+right)/2,h/2,values.length?'结果均为零':'所选指标样本不足');
+  for (const k of active()) {
+    let path='', points='', pen='M';
+    rows.forEach((r,i)=>{
+      const n = r[k]?.value;
+      if (!(n>0)) { pen='M'; return; }
+      path += pen+coords[i]+' '+y.at(n);
+      points += marker(k,coords[i],y.at(n));
+      pen='L';
+    });
+    svg += '<path d="'+path+'" stroke="'+metrics[k][1]+'" fill="none" stroke-width="2.2" stroke-dasharray="'+(metrics[k][2]||'none')+'"/>'+points;
+  }
+  plot.innerHTML = svg;
+  $('note').textContent = '双对数坐标。指向曲线或按 ← → 读取数值。'+(values.includes(0)?'零值仅列于表中。':'');
+  read(cursor);
+}
+$('plot').onpointermove = $('plot').onpointerdown = e => {
+  if (!coords.length) return;
+  const x = e.clientX-$('plot').getBoundingClientRect().left;
+  read(coords.reduce((best,n,i)=>Math.abs(n-x)<Math.abs(coords[best]-x)?i:best,0));
+};
+$('plot').onkeydown = e => {
+  if (rows.length && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+    e.preventDefault();
+    read(Math.max(0,Math.min(rows.length-1,cursor+(e.key==='ArrowLeft'?-1:1))));
+  }
+};
+for (const id of ['relative','time']) $(id).onclick = () => {
+  timeView = id==='time';
+  $('time').setAttribute('aria-pressed',String(timeView));
+  $('relative').setAttribute('aria-pressed',String(!timeView));
+  legend(); draw();
+};
+function changeKind(value) {
+  kind = value;
+  for (const b of $('kind').children) b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
+}
+function edit() {
+  $('example').value='own'; invalidate();
+}
+for (const b of $('kind').children) b.onclick = () => {
+  if (b.dataset.kind!==kind) { changeKind(b.dataset.kind); edit(); }
+};
+for (const id of ['dt','factors','samples']) $(id).oninput = edit;
+$('csv').onclick = () => {
+  if (!rows.length) return;
+  const head = ['m','tau_s',...keys.flatMap(k=>[k==='tdev'?'tdev_s':k,k+'_terms'])];
+  const body = rows.map(r=>[r.m,r.tau,...keys.flatMap(k=>r[k]?[r[k].value,r[k].terms]:['',''])]);
+  const csv = [head,...body].map(row=>row.join(',')).join('\r\n')+'\r\n';
+  const a = document.createElement('a');
+  a.download = 'allankit-'+kind+'.csv';
+  a.href = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+function example() {
+  let seed = 1234567890;
+  const samples = $('example').value==='29' ? [892,809,823,798,671,644,883,903,677] :
+    Array.from({length:1000},()=>{
+      const current = seed/2147483647;
+      seed = seed*16807%2147483647;
+      return current;
+    });
+  changeKind('frequency');
+  $('dt').value='1'; $('factors').value='';
+  $('samples').value=samples.join('\n');
+  $('samples').scrollTop=0;
+  calculate();
+}
+$('example').onchange = example;
+$('run').onclick = calculate;
+new ResizeObserver(draw).observe($('plot'));
+legend();
+example();
+})();
+</script>
+</body>
+</html>
