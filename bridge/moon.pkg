@@ -1,6 +1,7 @@
 import {
   "HURRY-DUT/allankit",
   "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 pkgtype(kind: "foreign_library")

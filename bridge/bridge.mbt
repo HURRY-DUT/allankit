@@ -8,12 +8,7 @@ priv struct Request {
 }
 
 ///|
-fn run(req : Request) -> Array[@allankit.Point] raise {
-  let input : @allankit.Input = match req.kind {
-    "phase" => Phase
-    "frequency" => Frequency
-    _ => fail("Expected frequency or phase")
-  }
+fn run(req : Request, input : @allankit.Input) -> Array[@allankit.Point] raise {
   let stream = @allankit.Stream::new(dt=req.dt, factors=req.factors, input~)
   for sample in req.samples {
     match sample {
@@ -47,12 +42,25 @@ fn point_json(p : @allankit.Point) -> Json {
 }
 
 ///|
-/// JSON boundary for the standalone demo. A null is an explicit gap.
+/// The original null-delimited format and the timestamped format are
+/// mutually exclusive. Do not silently discard one field of a timed request.
 #export_name("runAllan")
 pub fn calculate(text : String) -> String {
   let rows = try {
-    let req : Request = @json.from_json(@json.parse(text[:]))
-    run(req)
+    let raw = @json.parse(text[:])
+    let req : Request = @json.from_json(raw)
+    let input : @allankit.Input = match req.kind {
+      "phase" => Phase
+      "frequency" => Frequency
+      _ => fail("Expected frequency or phase")
+    }
+    guard raw is Object(obj) else { fail("Expected a JSON object") }
+    match (obj.get("timestamps"), obj.get("step")) {
+      (None, None) => run(req, input)
+      (Some(Array(times)), Some(String(step))) =>
+        return run_timed(req, input, times, step).stringify()
+      _ => fail("Expected timestamps array and step string together")
+    }
   } catch {
     e => {
       let result : Json = { "error": e.to_string() }
