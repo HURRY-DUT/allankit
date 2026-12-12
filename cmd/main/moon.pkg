@@ -1,0 +1,6 @@
+import {
+  "HURRY-DUT/allankit",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "executable")
