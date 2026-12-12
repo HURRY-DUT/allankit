@@ -39,6 +39,25 @@ jobs:
         run: |
           node web/build.mjs
           node web/check.mjs
+      - name: Exercise offline CSV import, diagnostics and CLI output
+        run: |
+          node web/ui-check.mjs
+          node cli/test.mjs
+      - name: Check the distribution as a user would install it
+        run: |
+          moon package --frozen
+          shopt -s nullglob
+          packages=(_build/publish/*.zip)
+          test "${#packages[@]}" -eq 1
+          dist="$(mktemp -d)"
+          unzip -q "${packages[0]}" -d "$dist"
+          cd "$dist"
+          test -s README.md && test -s LICENSE
+          moon test --deny-warn
+          node web/build.mjs
+          node cli/test.mjs
+          node web/ui-check.mjs
+          cmp _build/AllanKit.html "$GITHUB_WORKSPACE/_build/AllanKit.html"
       - uses: actions/upload-artifact@v4
         with:
           name: AllanKit-offline
