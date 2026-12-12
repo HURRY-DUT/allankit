@@ -20,6 +20,17 @@ pub(all) suberror AnalysisError {
 }
 pub impl Show for AnalysisError
 
+#derive(Eq)
+pub(all) suberror TimingError {
+  InvalidStep
+  NegativeTimestamp
+  DuplicateTimestamp
+  ReversedTimestamp
+  OffGrid
+  AnalysisFailure(AnalysisError)
+}
+pub impl Show for TimingError
+
 // Types and methods
 #derive(Eq, @json.ToJson)
 pub struct Estimate {
@@ -53,6 +64,13 @@ pub fn Stream::new(dt~ : Double, factors~ : Array[Int32], input? : Input) -> Sel
 pub fn Stream::push(Self, Double) -> Unit raise AnalysisError
 pub fn Stream::push_many(Self, Array[Double]) -> Unit raise AnalysisError
 pub fn Stream::snapshot(Self) -> Array[Point] raise AnalysisError
+
+pub struct TimedStream {
+  // private fields
+}
+pub fn TimedStream::new(dt~ : Double, step~ : Int64, factors~ : Array[Int32], input? : Input) -> Self raise TimingError
+pub fn TimedStream::push(Self, Int64, Double) -> Int64 raise TimingError
+pub fn TimedStream::snapshot(Self) -> Array[Point] raise AnalysisError
 
 // Type aliases
 
