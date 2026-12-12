@@ -1,0 +1,46 @@
+name: AllanKit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check sources and generated interfaces
+        run: |
+          moon version --all
+          moon check --deny-warn
+          moon fmt
+          moon info
+          git diff --exit-code
+      - name: Compile and test three backends
+        run: |
+          moon build
+          moon test --target wasm-gc --deny-warn
+          moon test --target wasm --release --deny-warn
+          moon test --target js --deny-warn
+          moon run cmd/main
+      - name: Build standalone page and compare with direct phase differences
+        run: |
+          node web/build.mjs
+          node web/check.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AllanKit-offline
+          path: _build/AllanKit.html
+          if-no-files-found: error
